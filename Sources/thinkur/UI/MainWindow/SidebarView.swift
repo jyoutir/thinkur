@@ -12,6 +12,7 @@ struct SidebarView: View {
     // Rolling greeting state
     @State private var phrases = GreetingProvider.phrases()
     @State private var currentPhraseIndex = 0
+    @State private var isWindowVisible = true
     private let firstName = GreetingProvider.firstName
 
     var body: some View {
@@ -41,8 +42,8 @@ struct SidebarView: View {
             .padding(.horizontal, Spacing.md)
             .padding(.top, Spacing.md)
             .padding(.bottom, Spacing.md)
-            .task {
-                guard phrases.count > 1 else { return }
+            .task(id: isWindowVisible) {
+                guard isWindowVisible, phrases.count > 1 else { return }
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(10))
                     guard !Task.isCancelled else { break }
@@ -50,6 +51,9 @@ struct SidebarView: View {
                         currentPhraseIndex = (currentPhraseIndex + 1) % phrases.count
                     }
                 }
+            }
+            .onWindowVisibilityChange { visible in
+                isWindowVisible = visible
             }
 
             // Main pages

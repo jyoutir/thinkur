@@ -90,7 +90,20 @@ final class AppCoordinator {
     }
 
     func clearAllHistory() async {
-        try? await services.analyticsService.clearAllHistory()
+        await Self.clearAllHistory(
+            analyticsService: services.analyticsService,
+            homeViewModel: homeViewModel,
+            insightsViewModel: insightsViewModel
+        )
+    }
+
+    static func clearAllHistory(
+        analyticsService: AnalyticsService,
+        homeViewModel: HomeViewModel,
+        insightsViewModel: InsightsViewModel
+    ) async {
+        try? await analyticsService.clearAllHistory()
+        DiffCache.shared.clear()
         await homeViewModel.loadData()
         await insightsViewModel.loadData()
     }

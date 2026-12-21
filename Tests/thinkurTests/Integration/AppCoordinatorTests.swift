@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import SwiftData
 @testable import thinkur
 
 @Suite("AppCoordinator Integration")
@@ -33,5 +34,33 @@ struct AppCoordinatorTests {
         )
         // Just verify it doesn't crash — actual model loading would require resources
         #expect(sharedState.appState == .idle)
+    }
+
+    @Test @MainActor func clearAllHistoryClearsDiffCache() async {
+        let schema = Schema([TranscriptionRecord.self, AppUsageRecord.self, DailyAnalytics.self])
+        let container = SwiftDataContainerFactory.createInMemory(schema: schema)
+        let analyticsService = AnalyticsService(container: container)
+        let homeViewModel = HomeViewModel(analyticsService: analyticsService, sharedState: SharedAppState())
+        let insightsViewModel = InsightsViewModel(analyticsService: analyticsService)
+
+        analyticsService.record(
+            rawText: "um hello world",
+            processedText: "hello world",
+            duration: 1.0,
+            appBundleID: "com.test",
+            appName: "Test",
+            correctionCount: 1
+        )
+        _ = DiffCache.shared.getDiff(raw: "um hello world", processed: "hello world")
+        #expect(DiffCache.shared.cachedDiff(raw: "um hello world", processed: "hello world") != nil)
+
+        await AppCoordinator.clearAllHistory(
+            analyticsService: analyticsService,
+            homeViewModel: homeViewModel,
+            insightsViewModel: insightsViewModel
+        )
+
+        #expect(DiffCache.shared.cachedDiff(raw: "um hello world", processed: "hello world") == nil)
+        #expect(await analyticsService.fetchTotalSessions() == 0)
     }
 }

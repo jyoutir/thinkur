@@ -1,9 +1,21 @@
 import SwiftUI
 
 enum TextDiffBuilder {
+    /// Upper bound on input length for Myers word diffing. Longer transcripts
+    /// fall back to plain processed text so UI interactions stay responsive.
+    static let maxDiffCharacterCount = 2_000
+
+    static func canComputeDetailedDiff(raw: String, processed: String) -> Bool {
+        raw.count <= maxDiffCharacterCount && processed.count <= maxDiffCharacterCount
+    }
+
     /// Builds an `AttributedString` showing removed words as faded strikethrough
     /// inline with the clean processed text.
     static func buildGhostDiff(raw: String, processed: String) -> AttributedString {
+        guard raw != processed, canComputeDetailedDiff(raw: raw, processed: processed) else {
+            return AttributedString(processed)
+        }
+
         let rawWords = raw.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
         let processedWords = processed.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
         let merged = mergeWithGhosts(raw: rawWords, processed: processedWords)

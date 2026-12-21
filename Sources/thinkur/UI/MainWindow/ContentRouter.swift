@@ -33,8 +33,8 @@ struct ContentRouter: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .transition(.blurReplace)
+        .transition(.opacity)
         .id(page)
-        .animation(Animations.glassMorph, value: page)
+        .animation(Animations.hoverFade, value: page)
     }
 }
