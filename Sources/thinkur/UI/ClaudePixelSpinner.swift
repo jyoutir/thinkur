@@ -71,10 +71,17 @@ struct ClaudePixelSpinner: View {
     var audioAmplitudes: [Double]? = nil
     var amplitudesStartIndex: Int = 0
 
+    private struct BlinkTaskID: Equatable {
+        let active: Bool
+        let rows: Int
+        let cols: Int
+        let fullWidthIdle: Bool
+    }
+
     @State private var epochDate = Date()
     @State private var blinkPixel: Int = -1
     @State private var blinkBrightness: Double = 0
-    @State private var blinkTimer: Timer?
+    @State private var isWindowVisible = true
     @State private var cachedPerimeterOrder: [Int] = []
     @State private var cachedPerimeterIndexMap: [Int] = []
     @State private var cachedInteriorMask: [Bool] = []
@@ -140,20 +147,26 @@ struct ClaudePixelSpinner: View {
     }
 
     var body: some View {
+        let blinkTaskID = BlinkTaskID(
+            active: state == .idle && isWindowVisible,
+            rows: rows,
+            cols: cols,
+            fullWidthIdle: fullWidthIdle
+        )
+
         Group {
-            if state == .idle {
+            if state == .idle || !isWindowVisible {
                 idleContent
             } else {
                 activeContent
             }
         }
         .animation(.spring(duration: 0.3, bounce: 0.15), value: state)
+        .onWindowVisibilityChange { visible in
+            isWindowVisible = visible
+        }
         .onAppear {
             rebuildGridCache()
-            if state == .idle { startBlinkTimer() }
-        }
-        .onDisappear {
-            blinkTimer?.invalidate()
         }
         .onChange(of: rows) { _, _ in
             rebuildGridCache()
@@ -161,15 +174,11 @@ struct ClaudePixelSpinner: View {
         .onChange(of: cols) { _, _ in
             rebuildGridCache()
         }
-        .onChange(of: state) { _, newState in
+        .onChange(of: state) { _, _ in
             epochDate = Date()
-            if newState == .idle {
-                startBlinkTimer()
-            } else {
-                blinkTimer?.invalidate()
-                blinkTimer = nil
-                blinkPixel = -1
-            }
+        }
+        .task(id: blinkTaskID) {
+            await runBlinkLoop(for: blinkTaskID)
         }
     }
 
@@ -187,8 +196,8 @@ struct ClaudePixelSpinner: View {
                             color: pixelColor(for: .idle),
                             brightness: visible ? (isBlinking ? 0.15 + blinkBrightness : 0.15) : 0,
                             size: pixelSize,
-                            glowIntensity: visible ? (isBlinking ? glowIntensity * 1.5 : glowIntensity * 0.3) : 0,
-                            shadowsEnabled: true
+                            glowIntensity: 0,
+                            shadowsEnabled: false
                         )
                         .frame(width: visible ? pixelSize : 0)
                         .opacity(visible ? 1 : 0)
@@ -449,33 +458,54 @@ struct ClaudePixelSpinner: View {
 
     // MARK: - Idle Blink
 
-    private func startBlinkTimer() {
-        blinkTimer?.invalidate()
-        scheduleBlink()
-    }
+    private func runBlinkLoop(for taskID: BlinkTaskID) async {
+        blinkPixel = -1
+        blinkBrightness = 0
+        guard taskID.active else { return }
 
-    private func scheduleBlink() {
-        let delay = Double.random(in: 0.8...2.0)
-        blinkTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
-            triggerBlink()
-        }
-    }
-
-    private func triggerBlink() {
-        // Pick from visible column range only
-        let visibleIndices = (0..<rows).flatMap { row in
-            (colStart..<colEnd).map { col in row * cols + col }
+        let visibleColCount = taskID.fullWidthIdle ? taskID.cols : 3
+        let startCol = max(0, (taskID.cols - visibleColCount) / 2)
+        let endCol = min(taskID.cols, startCol + visibleColCount)
+        let visibleIndices = (0..<taskID.rows).flatMap { row in
+            (startCol..<endCol).map { col in row * taskID.cols + col }
         }
         guard !visibleIndices.isEmpty else { return }
-        blinkPixel = visibleIndices.randomElement()!
-        withAnimation(.easeOut(duration: 0.2)) { blinkBrightness = 0.7 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            withAnimation(.easeIn(duration: 0.6)) { blinkBrightness = 0 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+
+        while !Task.isCancelled {
+            let delay = Double.random(in: 0.8...2.0)
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch {
+                break
+            }
+            guard !Task.isCancelled else { break }
+
+            guard let nextPixel = visibleIndices.randomElement() else { continue }
+
+            blinkPixel = nextPixel
+            withAnimation(.easeOut(duration: 0.2)) {
+                blinkBrightness = 0.7
+            }
+            do {
+                try await Task.sleep(for: .seconds(0.25))
+            } catch {
+                break
+            }
+            guard !Task.isCancelled else { break }
+
+            withAnimation(.easeIn(duration: 0.6)) {
+                blinkBrightness = 0
+            }
+            do {
+                try await Task.sleep(for: .seconds(0.65))
+            } catch {
+                break
+            }
+
             blinkPixel = -1
-            if state == .idle { scheduleBlink() }
         }
+        blinkPixel = -1
+        blinkBrightness = 0
     }
 
     // MARK: - Easing

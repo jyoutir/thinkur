@@ -32,6 +32,51 @@ extension View {
     }
 }
 
+// MARK: - Lightweight Row Card Surface
+
+/// Flat, low-cost card surface for repeating list rows. Avoids per-row Liquid Glass
+/// and offscreen Core Animation filter passes while matching Thinkur's card tokens.
+struct RowCardSurface: ViewModifier {
+    @Environment(SettingsManager.self) private var settings
+    @Environment(\.colorScheme) private var colorScheme
+    var cornerRadius: CGFloat = CornerRadius.card
+    var isHovered: Bool = false
+
+    private var fillColor: Color {
+        if colorScheme == .dark {
+            return Color(hex: "1C1C1E", opacity: isHovered ? 0.78 : 0.6)
+        } else {
+            return Color(hex: "FFFFFF", opacity: isHovered ? 0.88 : 0.68)
+        }
+    }
+
+    private var borderOpacity: Double {
+        if colorScheme == .dark {
+            return isHovered ? 0.28 : 0.16
+        } else {
+            return isHovered ? 0.42 : 0.24
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(fillColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .strokeBorder(settings.accentUITint.opacity(borderOpacity), lineWidth: 1)
+            )
+    }
+}
+
+extension View {
+    func rowCardSurface(cornerRadius: CGFloat = CornerRadius.card, isHovered: Bool = false) -> some View {
+        modifier(RowCardSurface(cornerRadius: cornerRadius, isHovered: isHovered))
+    }
+}
+
 // MARK: - Material Clear
 
 struct MaterialClear: ViewModifier {

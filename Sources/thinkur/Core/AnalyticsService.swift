@@ -76,39 +76,54 @@ final class AnalyticsService: AnalyticsRecording {
 
     // MARK: - Query Methods
 
-    func fetchTotalTimeSaved() async -> TimeInterval {
+    func fetchTotals() async -> AnalyticsTotals {
         let context = container.mainContext
-        var descriptor = FetchDescriptor<DailyAnalytics>()
-        descriptor.fetchLimit = 365
-        guard let records = try? context.fetch(descriptor) else { return 0 }
+        let descriptor = FetchDescriptor<DailyAnalytics>()
+        guard let records = try? context.fetch(descriptor) else { return .zero }
         let totalWords = records.reduce(0) { $0 + $1.totalWords }
         let totalDuration = records.reduce(0.0) { $0 + $1.totalDuration }
+        let totalSessions = records.reduce(0) { $0 + $1.transcriptionCount }
         let summary = ProductivityCalculator.actualSummary(words: totalWords, durationSeconds: totalDuration)
-        return summary.displayTimeSavedSeconds
+        return AnalyticsTotals(
+            totalTimeSaved: summary.displayTimeSavedSeconds,
+            totalWords: totalWords,
+            totalSessions: totalSessions
+        )
+    }
+
+    func fetchTotalTimeSaved() async -> TimeInterval {
+        await fetchTotals().totalTimeSaved
     }
 
     func fetchTotalWords() async -> Int {
-        let context = container.mainContext
-        var descriptor = FetchDescriptor<DailyAnalytics>()
-        descriptor.fetchLimit = 365
-        guard let records = try? context.fetch(descriptor) else { return 0 }
-        return records.reduce(0) { $0 + $1.totalWords }
+        await fetchTotals().totalWords
     }
 
     func fetchTotalSessions() async -> Int {
+        await fetchTotals().totalSessions
+    }
+
+    func fetchDailySummaries(since days: Int) async -> [DailySummary] {
         let context = container.mainContext
-        var descriptor = FetchDescriptor<DailyAnalytics>()
-        descriptor.fetchLimit = 365
-        guard let records = try? context.fetch(descriptor) else { return 0 }
-        return records.reduce(0) { $0 + $1.transcriptionCount }
+        let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: .now) ?? .now
+        let cutoffString = Self.dayKeyFormatter.string(from: cutoff)
+        let predicate = #Predicate<DailyAnalytics> { $0.dateString >= cutoffString }
+        var descriptor = FetchDescriptor<DailyAnalytics>(predicate: predicate)
+        descriptor.sortBy = [SortDescriptor(\.dateString, order: .reverse)]
+        guard let records = try? context.fetch(descriptor) else { return [] }
+        return records.map {
+            DailySummary(
+                dateString: $0.dateString,
+                transcriptionCount: $0.transcriptionCount,
+                totalWords: $0.totalWords
+            )
+        }
     }
 
     func fetchDailyAnalytics(for period: InsightsPeriod) async -> [DailyAnalytics] {
         let context = container.mainContext
         let cutoff = Calendar.current.date(byAdding: .day, value: -period.days, to: .now) ?? .now
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        let cutoffString = formatter.string(from: cutoff)
+        let cutoffString = Self.dayKeyFormatter.string(from: cutoff)
 
         let predicate = #Predicate<DailyAnalytics> { $0.dateString >= cutoffString }
         var descriptor = FetchDescriptor<DailyAnalytics>(predicate: predicate)
@@ -142,17 +157,33 @@ final class AnalyticsService: AnalyticsRecording {
         return (try? context.fetch(descriptor)) ?? []
     }
 
+    func fetchTranscriptions(from startDate: Date, to endDate: Date, limit: Int = 1000) async -> [TranscriptionRecord] {
+        let context = container.mainContext
+        let predicate = #Predicate<TranscriptionRecord> { $0.timestamp >= startDate && $0.timestamp < endDate }
+        var descriptor = FetchDescriptor<TranscriptionRecord>(predicate: predicate)
+        descriptor.sortBy = [SortDescriptor(\.timestamp, order: .reverse)]
+        descriptor.fetchLimit = limit
+        return (try? context.fetch(descriptor)) ?? []
+    }
+
     func fetchActiveDateStrings(since days: Int) async -> Set<String> {
         let context = container.mainContext
         let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: .now) ?? .now
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        let cutoffString = formatter.string(from: cutoff)
+        let cutoffString = Self.dayKeyFormatter.string(from: cutoff)
         let predicate = #Predicate<DailyAnalytics> { $0.dateString >= cutoffString }
         let descriptor = FetchDescriptor<DailyAnalytics>(predicate: predicate)
         guard let records = try? context.fetch(descriptor) else { return [] }
         return Set(records.map(\.dateString))
     }
+
+    private static let dayKeyFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .autoupdatingCurrent
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
 
     func clearAllHistory() async throws {
         let context = container.mainContext

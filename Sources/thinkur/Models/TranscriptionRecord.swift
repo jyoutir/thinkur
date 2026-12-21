@@ -3,6 +3,8 @@ import SwiftData
 
 @Model
 final class TranscriptionRecord {
+    #Index<TranscriptionRecord>([\.timestamp])
+
     var rawText: String
     var processedText: String
     var duration: Double
