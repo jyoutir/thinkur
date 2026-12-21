@@ -201,13 +201,50 @@ struct HomeViewModelTests {
         await vm.loadData()
         let groupID = vm.groupedTranscriptions.first!.id
 
-        #expect(!vm.collapsedGroups.contains(groupID))
+        #expect(vm.expandedGroups.contains(groupID))
 
         vm.toggleGroup(groupID)
-        #expect(vm.collapsedGroups.contains(groupID))
+        #expect(!vm.expandedGroups.contains(groupID))
 
         vm.toggleGroup(groupID)
-        #expect(!vm.collapsedGroups.contains(groupID))
+        #expect(vm.expandedGroups.contains(groupID))
+    }
+
+    @Test @MainActor func onlyTodayStaysExpandedAfterDayChanges() async {
+        let calendar = Calendar.current
+        let dayOne = calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 12))!
+        let dayTwo = calendar.date(byAdding: .day, value: 1, to: dayOne)!
+        let dayThree = calendar.date(byAdding: .day, value: 2, to: dayOne)!
+        func record(_ text: String, at date: Date) -> TranscriptionRecord {
+            TranscriptionRecord(
+                rawText: text, processedText: text, duration: 1,
+                timestamp: date, appBundleID: "com.test", appName: "Test"
+            )
+        }
+        var clock = dayOne
+        let mock = MockAnalyticsRecording()
+        mock.transcriptionsToReturn = [record("one", at: dayOne)]
+        let vm = HomeViewModel(analyticsService: mock, sharedState: SharedAppState(), now: { clock })
+
+        await vm.loadData()
+        #expect(vm.expandedGroups == ["2026-12-10"])
+
+        // A long-running app crosses midnight twice; older days must not stay expanded.
+        clock = dayTwo
+        mock.transcriptionsToReturn = [record("two", at: dayTwo), record("one", at: dayOne)]
+        await vm.loadData()
+        vm.toggleGroup("2026-12-10")
+        #expect(vm.expandedGroups == ["2026-12-10", "2026-12-11"])
+
+        clock = dayThree
+        mock.transcriptionsToReturn = [record("three", at: dayThree)] + mock.transcriptionsToReturn
+        await vm.loadData()
+        #expect(vm.expandedGroups == ["2026-12-12"])
+
+        // Reloading on the same day keeps the user's choices.
+        vm.toggleGroup("2026-12-11")
+        await vm.loadData()
+        #expect(vm.expandedGroups == ["2026-12-11", "2026-12-12"])
     }
 
     // MARK: - Date Range Swap

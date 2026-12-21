@@ -18,7 +18,9 @@ struct TranscriptionGroup: Identifiable {
 final class HomeViewModel {
     // Keep observable - these affect UI directly
     var groupedTranscriptions: [TranscriptionGroup] = []
-    var collapsedGroups: Set<String> = []
+    /// Day groups shown expanded. Every other day stays collapsed, so the Home page
+    /// never builds rows for days the user has not opened.
+    var expandedGroups: Set<String> = []
     var rangeStart: Date?
     var rangeEnd: Date?
     var displayedMonth: Date = .now
@@ -31,8 +33,13 @@ final class HomeViewModel {
     @ObservationIgnored
     var totalWords: Int = 0
 
+    /// Day key ("yyyy-MM-dd") that `expandedGroups` was last reset for. When the
+    /// day changes, only the new day starts expanded again.
     @ObservationIgnored
-    private var hasSetInitialCollapse = false
+    private var expansionDayKey: String?
+
+    @ObservationIgnored
+    private let now: () -> Date
 
     @ObservationIgnored
     private var allRecords: [TranscriptionRecord] = []
@@ -64,9 +71,10 @@ final class HomeViewModel {
         return f
     }()
 
-    init(analyticsService: any AnalyticsRecording, sharedState: SharedAppState) {
+    init(analyticsService: any AnalyticsRecording, sharedState: SharedAppState, now: @escaping () -> Date = { .now }) {
         self.analyticsService = analyticsService
         self.sharedState = sharedState
+        self.now = now
     }
 
     func loadData() async {
@@ -76,12 +84,10 @@ final class HomeViewModel {
         totalWords = await analyticsService.fetchTotalWords()
         rebuildGroups()
 
-        if !hasSetInitialCollapse {
-            hasSetInitialCollapse = true
-            let todayKey = Self.dateKeyFormatter.string(from: Date())
-            collapsedGroups = Set(
-                groupedTranscriptions.map(\.id).filter { $0 != todayKey }
-            )
+        let todayKey = Self.dateKeyFormatter.string(from: now())
+        if expansionDayKey != todayKey {
+            expansionDayKey = todayKey
+            expandedGroups = [todayKey]
         }
     }
 
@@ -151,10 +157,10 @@ final class HomeViewModel {
     }
 
     func toggleGroup(_ groupID: String) {
-        if collapsedGroups.contains(groupID) {
-            collapsedGroups.remove(groupID)
+        if expandedGroups.contains(groupID) {
+            expandedGroups.remove(groupID)
         } else {
-            collapsedGroups.insert(groupID)
+            expandedGroups.insert(groupID)
         }
     }
 

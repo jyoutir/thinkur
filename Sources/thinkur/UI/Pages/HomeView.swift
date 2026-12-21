@@ -104,10 +104,12 @@ struct HomeView: View {
                         subtitle: "Press \(hotkeyLabel) to start dictating"
                     )
                 } else {
-                    ForEach(viewModel.groupedTranscriptions, id: \.id) { group in
-                        let isExpanded = !viewModel.collapsedGroups.contains(group.id)
+                    // Lazy so that only rows near the visible area build their glass cards;
+                    // a busy day holds hundreds of transcriptions.
+                    LazyVStack(alignment: .leading, spacing: Spacing.sm) {
+                        ForEach(viewModel.groupedTranscriptions, id: \.id) { group in
+                            let isExpanded = viewModel.expandedGroups.contains(group.id)
 
-                        VStack(alignment: .leading, spacing: Spacing.sm) {
                             // Collapsible day header
                             Button {
                                 withAnimation(Animations.glassMorph) {
@@ -132,6 +134,7 @@ struct HomeView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .padding(.top, group.id == viewModel.groupedTranscriptions.first?.id ? 0 : Spacing.xl - Spacing.sm)
 
                             if isExpanded {
                                 ForEach(group.records, id: \.timestamp) { record in
